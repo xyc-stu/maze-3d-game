@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {createMaze, LEVELS, DIRECTIONS, shortestPath, step, idOf} from './maze-core.mjs';
+import {createMaze, LEVELS, DIRECTIONS, shortestPath} from './maze-core.mjs';
+import {cameraDirections, newMotion, availableDirections, motionPosition, advanceMotion} from './motion-core.mjs';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const C={space:3.0,height:4.15,colors:[0x68b6c0,0x859bc8,0xad93cf,0xb6be83,0xdca87d]};
-let scene,camera,renderer,orbit,world,player,goalMesh,trailGroup,maze,cell,visited,mode='all',viewFloor=0,moves=0,startTime=null,endTime=null,won=false,historyOpen=false,motion=null,hint=null;
+let scene,camera,renderer,orbit,world,player,goalMesh,trailGroup,maze,cell,visited,mode='all',viewFloor=0,moves=0,startTime=null,endTime=null,won=false,historyOpen=false,motion=null,hint=null,heading=cameraDirections(0,-1),frameTime=0,controlStamp='',lastNote='';
 let platforms=new Map(), edgeMeshes=[], indicators=[], gridMeshes=[], trailMarkers=new Map();
 const historyKey='spatial-maze-v2-records';
-const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const inputKeys=new Map(), pointerInputs=new Map(), pointersSince=new Map(), pulses=new Map();
+const AXIS_LABEL={north:'北',east:'东',south:'南',west:'西',up:'上升',down:'下降'};
+const INTENT_LABEL={forward:'前',back:'后',left:'左',right:'右'};
+const opposite={north:'south',east:'west',south:'north',west:'east',up:'down',down:'up'};
 const target=new THREE.Vector3();
 function worldPos(c){return new THREE.Vector3((c.x-(maze.dim.x-1)/2)*C.space,c.y*C.height,(c.z-(maze.dim.z-1)/2)*C.space);}
 function mat(color,extra={}){return new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.12,...extra});}
@@ -81,7 +85,7 @@ function buildScene(){
   const gl=label('出口','#ffb09d',.64);gl.position.y=1.95;goalMesh.add(gl);world.add(goalMesh);
   player=new THREE.Group();const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.45,2),mat(0x7ce1d4,{emissive:0x1b9f90,emissiveIntensity:1.2,roughness:.42}));orb.position.y=.48;orb.material.depthTest=false;orb.renderOrder=20;player.add(orb);
   const playerRing=new THREE.Mesh(new THREE.TorusGeometry(.58,.045,8,28),new THREE.MeshBasicMaterial({color:0x8af6e6}));playerRing.rotation.x=Math.PI/2;playerRing.position.y=.10;playerRing.material.depthTest=false;playerRing.renderOrder=20;player.add(playerRing);
-  const pl=label('你','#a8fff2',.52);pl.position.y=1.32;pl.renderOrder=21;pl.scale.multiplyScalar(1.4);player.add(pl);world.add(player);player.position.copy(worldPos(maze.cells.get(cell)));
+  const pl=label('你','#a8fff2',.52);pl.position.y=1.32;pl.renderOrder=21;pl.scale.multiplyScalar(1.4);player.add(pl);world.add(player);player.position.copy(worldPos(motionPosition(maze,motion)));
   refreshVisibility();resetCamera();
 }
 function resetCamera(top=false){
@@ -90,7 +94,7 @@ function resetCamera(top=false){
   target.set(0,center,0);orbit.target.copy(target);
   const extent=Math.max(width, height*(mode==='all'?1:.8));
   if(top){camera.position.set(0,center+extent*2.2,.04);}else{camera.position.set(extent*1.36,center+extent*1.13,extent*1.45);}
-  camera.lookAt(target);orbit.update();
+  camera.lookAt(target);orbit.update();heading=currentHeading();controlStamp='';updateControls();
 }
 function layerVisible(y){return mode==='all'||(mode==='cut'?y<=viewFloor:y===viewFloor);}
 function layerOpacity(y){return mode==='all'?(y===maze.cells.get(cell).y?1:.52):mode==='cut'?(y===viewFloor?1:.46):1;}
@@ -109,24 +113,60 @@ function markVisit(id){
 }
 function seed32(){return crypto.getRandomValues(new Uint32Array(1))[0];}
 function newMaze(s=seed32()){
-  maze=createMaze(LEVELS[$('#difficulty').value],s);cell=maze.start;visited=new Set([cell]);moves=0;startTime=null;endTime=null;won=false;motion=null;hint=null;viewFloor=0;
+  maze=createMaze(LEVELS[$('#difficulty').value],s);cell=maze.start;visited=new Set([cell]);moves=0;startTime=null;endTime=null;won=false;motion=newMotion(cell);hint=null;viewFloor=0;clearInputs();controlStamp='';
   $('#follow').checked=true;$('#slice').max=maze.dim.y;$('#win').hidden=true;$('#status').textContent='探索中';
-  buildScene();markVisit(cell);updateUI();$('#move-note').textContent='亮起的按键代表当前位置可通行的方向。';
+  buildScene();markVisit(cell);updateUI();note('按住按键连续移动，转动视角将改变前后左右。');
 }
 function formatTime(ms){const total=Math.max(0,Math.floor(ms/1000));return String(Math.floor(total/60)).padStart(2,'0')+':'+String(total%60).padStart(2,'0');}
 function elapsed(){return startTime===null?0:(endTime??performance.now())-startTime;}
-function tryMove(dir){
-  if(!maze||won||motion)return;
-  const next=step(maze,cell,dir);
-  if(next===cell){$('#move-note').textContent='此方向没有连接通道。';return;}
-  if(startTime===null)startTime=performance.now();
-  const previous=cell;cell=next;moves++;hint=null;visited.add(cell);markVisit(previous);markVisit(cell);
-  const newFloor=maze.cells.get(cell).y;
-  if($('#follow').checked)viewFloor=newFloor;
-  const from=player.position.clone(),to=worldPos(maze.cells.get(cell));
-  motion={from,to,start:performance.now(),duration:reduceMotion?0:(maze.cells.get(previous).y!==newFloor?300:160)};
-  refreshVisibility();updateUI();$('#move-note').textContent=newFloor!==maze.cells.get(previous).y?'已通过竖梯，进入第 '+(newFloor+1)+' 层。':'已移动到相邻平台。';
-  if(cell===maze.goal){won=true;endTime=performance.now();updateUI();finish();}
+function clearInputs(){inputKeys.clear();pointerInputs.clear();pointersSince.clear();pulses.clear();$$('[data-move].pressed').forEach(b=>b.classList.remove('pressed'));}
+function note(text){if(text!==lastNote){lastNote=text;$('#move-note').textContent=text;}}
+function worldDirection(intent){return heading[intent]??intent;}
+function currentHeading(){
+  const f=camera.getWorldDirection(new THREE.Vector3());
+  // At the overhead pole use camera local up projected onto the maze plane.
+  if(Math.hypot(f.x,f.z)<.001){const u=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);return cameraDirections(u.x,u.z,heading.forward);}
+  return cameraDirections(f.x,f.z,heading.forward);
+}
+function chosenDirection(now){
+  for(const [k,v] of pulses)if(v<=now)pulses.delete(k);
+  const intents=[...inputKeys.values(),...pointerInputs.values(),...pulses.keys()].reverse();
+  const available=availableDirections(maze,motion);
+  const dirs=intents.map(worldDirection);
+  for(const d of dirs){
+    if(available.includes(d))return {dir:d,cap:Infinity};
+    // Forgive a slightly early/late turn near a junction. Move physically to its center;
+    // never snap across a wall or skip a corridor.
+    const e=motion.edge;if(!e)continue;
+    const end=e.length-e.progress,begin=e.progress,threshold=.70;
+    if(end<=threshold&&maze.cells.get(e.to).links[d])return {dir:e.dir,cap:end};
+    if(begin<=threshold&&maze.cells.get(motion.node).links[d])return {dir:opposite[e.dir],cap:begin};
+  }
+  return null;
+}
+function updateMotion(now,dt){
+  if(won)return;
+  const choice=chosenDirection(now);
+  const held=inputKeys.size+pointerInputs.size+pulses.size>0;
+  if(!choice){if(held)note('此方向没有通道；在交叉点才能转弯。');return;}
+  if(dt<=0)return;
+  const {dir,cap}=choice;
+  const oldEdge=motion.edge,oldCell=cell;
+  const speed=dir==='up'||dir==='down'?4.5:6.0;
+  const outcome=advanceMotion(maze,motion,dir,Math.min(dt*speed,cap),{horizontal:C.space,vertical:C.height});
+  if(!outcome.moved)return;
+  if(startTime===null)startTime=now;
+  if(hint!==null){hint=null;controlStamp='';updateControls();}player.position.copy(worldPos(motionPosition(maze,motion)));updatePosition();
+  for(const arrival of outcome.arrived){
+    cell=arrival.to;moves++;visited.add(cell);markVisit(arrival.from);markVisit(cell);
+    if($('#follow').checked)viewFloor=maze.cells.get(cell).y;
+    if(maze.cells.get(arrival.from).y!==maze.cells.get(cell).y)note('已通过竖梯，进入第 '+(maze.cells.get(cell).y+1)+' 层。');
+    else note('已到达平台，可选择新的方向。');
+    if(cell===maze.goal){won=true;endTime=now;clearInputs();finish();break;}
+  }
+  if(motion.edge&&oldEdge!==motion.edge)note(motion.edge.dir==='up'||motion.edge.dir==='down'?'沿竖梯移动，松开按键可停下。':'沿通道平滑移动，松开按键可停下。');
+  if(oldCell!==cell||oldEdge!==motion.edge){refreshVisibility();updateUI();}
+  else drawMap();
 }
 function getHistory(){try{const x=JSON.parse(localStorage.getItem(historyKey)||'[]');return Array.isArray(x)?x:[];}catch{return [];}}
 function finish(){
@@ -138,11 +178,12 @@ function renderHistory(){
   if(!records.length){h.textContent='暂无新版本的通关记录。';return;}
   for(const r of records.slice(0,5)){const d=document.createElement('div');d.textContent=(new Date(r.date).toLocaleDateString('zh-CN'))+' · '+({easy:'入门',normal:'标准',hard:'挑战'}[r.difficulty]??'')+' · '+formatTime(r.seconds*1000)+' · '+r.moves+'步';h.append(d);}
 }
+function updatePosition(){const p=motionPosition(maze,motion),fmt=v=>Math.abs(v-Math.round(v))<.005?String(Math.round(v)):v.toFixed(2);$('#position').textContent='('+fmt(p.x+1)+','+fmt(p.y+1)+','+fmt(p.z+1)+')';}
 function updateUI(){
-  const c=maze.cells.get(cell);$('#moves').textContent=moves;$('#timer').textContent=formatTime(elapsed());$('#floor').textContent=(c.y+1)+'/'+maze.dim.y;$('#position').textContent='('+(c.x+1)+','+(c.y+1)+','+(c.z+1)+')';$('#seed').textContent=maze.seed.toString(36).toUpperCase();
+  const c=maze.cells.get(cell);$('#moves').textContent=moves;$('#timer').textContent=formatTime(elapsed());$('#floor').textContent=(c.y+1)+'/'+maze.dim.y;updatePosition();$('#seed').textContent=maze.seed.toString(36).toUpperCase();
   $('#slice').value=viewFloor+1;$('#slice-label').textContent=viewFloor+1;$('#map-floor').textContent='L'+(viewFloor+1);
   $$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-  $$('[data-move]').forEach(b=>{const active=Boolean(c.links[b.dataset.move])&&!won;b.disabled=!active;b.classList.toggle('available',active);b.classList.toggle('hinted',hint===b.dataset.move);});
+  updateControls();
   $('#view-note').textContent=mode==='all'?'全景显示全部楼层，玩家所在层高亮。':mode==='cut'?'切片隐藏观察层上方的结构。':'仅保留观察层及跨层梯口。';
   if(viewFloor!==c.y)$('#view-note').textContent+=' 玩家位于 L'+(c.y+1)+'。';
   drawMap();
@@ -153,21 +194,50 @@ function drawMap(){
   ctx.font='13px system-ui';ctx.fillStyle='#9ab7bb';ctx.textAlign='center';ctx.fillText('北 N',w/2,20);ctx.textAlign='right';ctx.fillText('E',w-9,h/2);
   const layer=[...maze.cells.values()].filter(c=>c.y===viewFloor);
   ctx.lineCap='round';for(const c of layer){let [x,y]=xy(c);for(const dir of ['east','south'])if(c.links[dir]){const [xx,yy]=xy(maze.cells.get(c.links[dir]));ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.strokeStyle='#5d858e';ctx.lineWidth=4;ctx.stroke();}}
-  for(const c of layer){let [x,y]=xy(c);ctx.beginPath();ctx.arc(x,y,c.id===cell?9:visited.has(c.id)?5.5:4,0,Math.PI*2);ctx.fillStyle=c.id===cell?'#82efd9':c.id===maze.goal?'#ff876e':visited.has(c.id)?'#a1b7ee':'#78939c';ctx.fill();
+  for(const c of layer){let [x,y]=xy(c);ctx.beginPath();ctx.arc(x,y,visited.has(c.id)?5.5:4,0,Math.PI*2);ctx.fillStyle=c.id===maze.goal?'#ff876e':visited.has(c.id)?'#a1b7ee':'#78939c';ctx.fill();
     if(c.links.up||c.links.down){ctx.font='bold 13px system-ui';ctx.fillStyle='#e9bc76';ctx.textAlign='center';ctx.fillText(c.links.up&&c.links.down?'↕':c.links.up?'↑':'↓',x,y-11);}
     if(c.id===maze.goal){ctx.font='bold 11px system-ui';ctx.fillStyle='#ff9d8b';ctx.textAlign='center';ctx.fillText('出口',x,y+17);}
   }
+  const pos=motionPosition(maze,motion);if(Math.round(pos.y)===viewFloor){const [x,y]=xy(pos);ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.fillStyle='#82efd9';ctx.fill();ctx.strokeStyle='#d4fff7';ctx.lineWidth=1.5;ctx.stroke();}
 }
 function changeMode(m){mode=m;refreshVisibility();updateUI();resetCamera();}
-function moveHint(){if(won)return;const path=shortestPath(maze,cell);if(path?.length){hint=path[0];updateUI();const d=DIRECTIONS.find(d=>d.id===hint);$('#move-note').textContent='下一步提示：'+d.label+'（'+d.key+'）。';}}
-function animate(){
-  if(!renderer||!maze)return;
-  if(motion){const t=motion.duration?Math.min(1,(performance.now()-motion.start)/motion.duration):1;player.position.lerpVectors(motion.from,motion.to,t*t*(3-2*t));if(t>=1)motion=null;}
-  if(startTime!==null&&!won)$('#timer').textContent=formatTime(elapsed());orbit.update();renderer.render(scene,camera);
+function updateControls(){
+  const activeDirs=availableDirections(maze,motion);
+  const stamp=JSON.stringify([heading.forward,activeDirs,won,hint]);
+  if(stamp===controlStamp)return;controlStamp=stamp;
+  $$('[data-move]').forEach(b=>{
+    const intent=b.dataset.move,dir=worldDirection(intent),active=activeDirs.includes(dir)&&!won;
+    b.setAttribute('aria-disabled',String(!active));b.classList.toggle('available',active);b.classList.toggle('hinted',hint===dir);
+    const label=b.querySelector('span');label.textContent=INTENT_LABEL[intent]?INTENT_LABEL[intent]+' · '+AXIS_LABEL[dir]:AXIS_LABEL[dir];
+    b.title=INTENT_LABEL[intent]?INTENT_LABEL[intent]+'（当前视角对应'+AXIS_LABEL[dir]+'）':AXIS_LABEL[dir];
+  });
 }
-const keyMap={w:'north',a:'west',s:'south',d:'east',arrowup:'north',arrowleft:'west',arrowdown:'south',arrowright:'east',e:'up',q:'down'};
-window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName))return;const d=keyMap[e.key.toLowerCase()];if(d){e.preventDefault();tryMove(d);}});
-$$('[data-move]').forEach(b=>b.addEventListener('click',()=>tryMove(b.dataset.move)));
+function moveHint(){if(won)return;
+  let at=cell,dir;
+  if(motion.edge){const path=shortestPath(maze,cell);dir=path?.[0]===motion.edge.dir?motion.edge.dir:opposite[motion.edge.dir];}
+  else dir=shortestPath(maze,at)?.[0];
+  if(dir){hint=dir;controlStamp='';updateControls();const intent=Object.entries(heading).find(([,d])=>d===dir)?.[0];const key={forward:'W',back:'S',left:'A',right:'D',up:'E',down:'Q'}[intent];note('下一步提示：'+AXIS_LABEL[dir]+'（当前视角 '+key+'）。');}
+}
+function animate(now){
+  if(!renderer||!maze)return;
+  const dt=frameTime?Math.min(.08,Math.max(0,(now-frameTime)/1000)):0;frameTime=now;
+  orbit.update();const nextHeading=currentHeading();
+  if(nextHeading.forward!==heading.forward){heading=nextHeading;controlStamp='';updateControls();}
+  updateMotion(now,dt);
+  if(startTime!==null&&!won)$('#timer').textContent=formatTime(elapsed());
+  renderer.render(scene,camera);
+}
+const keyMap={w:'forward',a:'left',s:'back',d:'right',arrowup:'forward',arrowleft:'left',arrowdown:'back',arrowright:'right',e:'up',q:'down'};
+window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName))return;const k=e.key.toLowerCase(),d=keyMap[k];if(d){e.preventDefault();if(!won&&!inputKeys.has(k))inputKeys.set(k,d);}});
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(keyMap[k]){inputKeys.delete(k);e.preventDefault();}});
+window.addEventListener('blur',clearInputs);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInputs();frameTime=0;});
+$$('[data-move]').forEach(b=>{
+  const intent=b.dataset.move;
+  b.addEventListener('pointerdown',e=>{if(won||e.button!==0)return;e.preventDefault();b.setPointerCapture(e.pointerId);pointerInputs.set(e.pointerId,intent);pointersSince.set(e.pointerId,performance.now());b.classList.add('pressed');});
+  function release(e){const since=pointersSince.get(e.pointerId);pointerInputs.delete(e.pointerId);pointersSince.delete(e.pointerId);b.classList.remove('pressed');if(e.type==='pointerup'&&since!==undefined&&performance.now()-since<65&&!won)pulses.set(intent,performance.now()+100);}
+  b.addEventListener('pointerup',release);b.addEventListener('pointercancel',release);b.addEventListener('lostpointercapture',release);
+  b.addEventListener('click',e=>{if(e.detail===0&&!won)pulses.set(intent,performance.now()+140);});
+});
 $$('[data-mode]').forEach(b=>b.addEventListener('click',()=>changeMode(b.dataset.mode)));
 $('#slice').addEventListener('input',e=>{$('#follow').checked=false;viewFloor=Number(e.target.value)-1;if(mode==='all')mode='cut';refreshVisibility();updateUI();});
 $('#follow').addEventListener('change',e=>{if(e.target.checked){viewFloor=maze.cells.get(cell).y;refreshVisibility();updateUI();}});

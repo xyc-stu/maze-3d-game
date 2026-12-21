@@ -30,12 +30,12 @@
 </div>
 <div class="section move-section">
 <div class="section-head"><div><div class="eyebrow">03 / MOVE</div><h2>移动</h2></div><span id="position" class="badge">(1,1,1)</span></div>
-<div class="controls"><button data-move="up" class="vertical"><kbd>E</kbd>上升</button><button data-move="north"><kbd>W</kbd>北</button><button data-move="down" class="vertical"><kbd>Q</kbd>下降</button><button data-move="west"><kbd>A</kbd>西</button><button data-move="south"><kbd>S</kbd>南</button><button data-move="east"><kbd>D</kbd>东</button></div>
-<p id="move-note" aria-live="polite">亮起的按键代表当前位置可通行的方向。</p>
+<div class="controls"><button data-move="up" class="vertical"><kbd>E</kbd><span>上升</span></button><button data-move="forward"><kbd>W</kbd><span>前</span></button><button data-move="down" class="vertical"><kbd>Q</kbd><span>下降</span></button><button data-move="left"><kbd>A</kbd><span>左</span></button><button data-move="back"><kbd>S</kbd><span>后</span></button><button data-move="right"><kbd>D</kbd><span>右</span></button></div>
+<p id="move-note" aria-live="polite">按住按键连续移动，转动视角将改变前后左右。</p>
 <div class="small-row"><button id="restart" class="soft">重走同一张图</button><button id="history-toggle" class="soft">通关记录</button></div><div id="history" hidden></div>
 </div>
 </aside>
 </main>
-<footer>拖动旋转 · 滚轮/双指缩放 · WASD / 方向键在平面内移动 · E / Q 垂直移动。<span>本地保存通关记录 · 不需要登录</span></footer>
+<footer>拖动旋转 · 滚轮/双指缩放 · WASD / 方向键随视角连续移动 · E / Q 垂直移动。<span>本地保存通关记录 · 不需要登录</span></footer>
 <script type="module" src="./game.bundle.js"></script>
 </body></html>
