@@ -1,21 +1,41 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D迷宫解谜游戏</title>
-    <link rel="stylesheet" href="style.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b24"><title>空中迷径 · 三维迷宫</title>
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <div id="gameContainer">
-        <canvas id="gameCanvas"></canvas>
-        <div id="ui">
-            <div id="timer">时间: 00:00</div>
-            <div id="instructions">使用WASD移动，找到出口！</div>
-        </div>
-    </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.min.js"></script>
-    <script src="main.js"></script>
-</body>
-</html>
+<header class="top"><div class="brand"><span class="symbol">✣</span><div><div class="eyebrow">MAZE / 03 &nbsp; · &nbsp; SPATIAL PUZZLE</div><h1>空中迷径<span> · 立体迷宫</span></h1></div></div><div class="level"><label for="difficulty">难度</label><select id="difficulty"><option value="easy">入门 · 4×4×3</option><option value="normal" selected>标准 · 5×5×4</option><option value="hard">挑战 · 6×6×5</option></select><button id="new-maze" class="primary">新迷宫 ↗</button></div></header>
+<main>
+<section class="stage" aria-label="三维迷宫游戏">
+<div id="viewport"><div class="load" id="loading">正在构建空间迷宫…</div></div>
+<div class="stage-top"><div class="tag"><span class="pulse"></span> <span id="status">探索中</span></div><div class="tag">种子 <span id="seed">—</span></div></div>
+<div class="stage-bottom"><div class="legend"><span><i class="me"></i>你</span><span><i class="goal"></i>出口</span><span><i class="lift"></i>竖梯</span><span><i class="trail"></i>足迹</span></div><button id="reset-camera" class="soft">↺ 重置视角</button></div>
+<div class="win" id="win" hidden><div class="win-card"><div class="eyebrow">PATH COMPLETE</div><h2>找到了出口！</h2><p id="win-summary"></p><div><button id="win-restart">再走一次</button><button id="win-next" class="primary">探索新迷宫</button></div></div></div>
+</section>
+<aside class="panel">
+<div class="metrics"><div><span>用时</span><strong id="timer">00:00</strong></div><div><span>步数</span><strong id="moves">0</strong></div><div><span>所在层</span><strong id="floor">1/4</strong></div></div>
+<div class="section">
+<div class="section-head"><div><div class="eyebrow">01 / VIEW</div><h2>空间视图</h2></div><button id="hint" class="soft">提示一步</button></div>
+<div class="segmented" role="group" aria-label="观察模式"><button data-mode="all" aria-pressed="true">全景</button><button data-mode="cut" aria-pressed="false">切片</button><button data-mode="single" aria-pressed="false">单层</button></div>
+<div class="slider-row"><label for="slice">观察层</label><input type="range" id="slice" min="1" max="4" value="1"><output id="slice-label">1</output></div>
+<div class="small-row"><label class="check"><input type="checkbox" id="follow" checked>跟随玩家所在层</label><button id="top-view" class="soft">俯视图</button></div>
+<p id="view-note">切片隐藏观察层上方的结构。</p>
+</div>
+<div class="section map-section">
+<div class="section-head"><div><div class="eyebrow">02 / MAP</div><h2>楼层平面图</h2></div><span class="badge" id="map-floor">L1</span></div>
+<canvas id="map" width="320" height="320" aria-label="所在楼层的通道连接图"></canvas>
+<p>↑ 北 / → 东 &nbsp; <b class="gold">◇</b> 可向上或向下穿越</p>
+</div>
+<div class="section move-section">
+<div class="section-head"><div><div class="eyebrow">03 / MOVE</div><h2>移动</h2></div><span id="position" class="badge">(1,1,1)</span></div>
+<div class="controls"><button data-move="up" class="vertical"><kbd>E</kbd>上升</button><button data-move="north"><kbd>W</kbd>北</button><button data-move="down" class="vertical"><kbd>Q</kbd>下降</button><button data-move="west"><kbd>A</kbd>西</button><button data-move="south"><kbd>S</kbd>南</button><button data-move="east"><kbd>D</kbd>东</button></div>
+<p id="move-note" aria-live="polite">亮起的按键代表当前位置可通行的方向。</p>
+<div class="small-row"><button id="restart" class="soft">重走同一张图</button><button id="history-toggle" class="soft">通关记录</button></div><div id="history" hidden></div>
+</div>
+</aside>
+</main>
+<footer>拖动旋转 · 滚轮/双指缩放 · WASD / 方向键在平面内移动 · E / Q 垂直移动。<span>本地保存通关记录 · 不需要登录</span></footer>
+<script type="module" src="./game.bundle.js"></script>
+</body></html>

@@ -1,0 +1,1 @@
+{"name":"spatial-maze","private":true,"type":"module","scripts":{"build":"esbuild main.js --bundle --minify --format=esm --outfile=game.bundle.js --legal-comments=linked","test":"node --test tests/maze-core.test.mjs"},"dependencies":{"three":"0.188.0"},"devDependencies":{"esbuild":"0.28.2"}}
